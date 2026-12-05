@@ -1,3 +1,8 @@
+# This rmd needs "tidyverse" to run, if not yet installed please do:
+# 
+# install.packages("tidyverse")
+#
+
 ---
 title: "Covid data report"
 author: "Derek Kirsch"
