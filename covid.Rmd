@@ -1,0 +1,272 @@
+---
+title: "Covid data report"
+author: "Derek Kirsch"
+date: "2026-07-21"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE,warning = FALSE, message = FALSE)
+library (tidyverse)
+library(lubridate)
+```
+*make sure to install both tidyverse and lubridate library*
+*do..*
+
+*install.packages("tidyverse")*
+
+*note: as of tidyverse 2.0.0 (march 2023) lubridate has been part of core tidyverse*
+<br><br><br>
+
+## **COVID** data import....
+
+Import johns hopskins' COVID data archive
+```{r import_data}
+print ("import");
+url_in <- "https://raw.githubusercontent.com/CSSEGISandData/COVID-19/refs/heads/master/csse_covid_19_data/csse_covid_19_time_series/"
+
+
+fn <- c("time_series_covid19_confirmed_global.csv",
+          "time_series_covid19_deaths_global.csv",
+         "time_series_covid19_confirmed_US.csv",
+         "time_series_covid19_deaths_US.csv")
+
+urls <- str_c(url_in,fn)
+
+print (urls)
+
+```
+
+read in data from url (global_cases, global_deaths, US_cases, US_deaths)
+```{r get_data, echo=TRUE}
+global_cases <- read_csv(urls[1],show_col_types = FALSE)
+global_deaths <- read_csv(urls[2],show_col_types = FALSE)
+US_cases <- read_csv(urls[3],show_col_types = FALSE)
+US_deaths <- read_csv(urls[4],show_col_types = FALSE)
+
+
+```
+
+GLOBAL CASES RAW DATA:
+```{r global_cases}
+print (global_cases)
+```
+
+GLOBAL DEATHS RAW DATA:
+```{r global_deaths}
+print (global_deaths)
+```
+
+US CASES RAW DATA:
+```{r us_cases}
+print (US_cases)
+```
+
+US DEATHS RAW DATA:
+```{r us_deaths}
+print (US_deaths)
+```
+
+
+```{r tidy_data}
+global_cases <- global_cases %>% pivot_longer(cols = -c('Province/State','Country/Region', Lat, Long),
+names_to = "date",
+values_to = "cases") %>% select(-c(Lat,Long))
+
+
+global_deaths <- global_deaths %>% pivot_longer(cols = -c('Province/State','Country/Region', Lat, Long),
+                                                    names_to = "date",values_to = "deaths") %>%
+                                    select(-c(Lat,Long))
+
+
+global <- global_cases %>% full_join(global_deaths)  %>% rename (Country_Region = 'Country/Region',Province_State = 'Province/State') %>%
+                            mutate(date = mdy(date))
+
+global <- global %>% unite ("Combined_Key", c(Province_State, Country_Region), sep = ", ", 
+                            na.rm = TRUE, remove = FALSE)
+
+uid_lookup_url <- "https://raw.githubusercontent.com/CSSEGISandData/COVID-19/refs/heads/master/csse_covid_19_data/UID_ISO_FIPS_LookUp_Table.csv"
+
+uid <- read_csv(uid_lookup_url) %>%  select(-c(Lat,Long_,Combined_Key,code3,iso2,iso3, Admin2))
+
+global <- global %>%
+  left_join (uid, by = c("Province_State","Country_Region"))  %>%
+  select (-c(UID,FIPS)) %>%
+  select (Province_State, Country_Region, date, cases, deaths, Population, Combined_Key)
+
+US_cases <- US_cases %>% pivot_longer(cols = -(UID:Combined_Key),
+                                      names_to = "date", values_to = "cases")  %>%
+                          select (Admin2:cases) %>% 
+                          mutate (date = mdy(date)) %>%
+                          select (-c(Lat,Long_))
+
+
+US_deaths <- US_deaths %>% pivot_longer(cols = -(UID:Population),
+                                      names_to = "date", values_to = "deaths")  %>%
+                          select (Admin2:deaths) %>% 
+                          mutate (date = mdy(date)) %>%
+                          select (-c(Lat,Long_))
+
+US <- US_cases %>% full_join(US_deaths)
+
+```
+<br><br><br>
+
+## DISPLAY TIDY DATA 
+
+*here we have cleaned up the data for use...* <br><br><br>
+Table for GLOBAL CASES:
+```{r print_cases}
+
+  print (global_cases)
+
+```
+Table for GLOBAL DEATHS:
+```{r print_deaths}
+
+  print (global_deaths)
+
+```
+
+
+Table for US cases:
+```{r print_US_cases}
+
+  print (US_cases)
+
+```
+
+
+Table for US deaths:
+```{r print_US_deaths}
+
+  print (US_deaths)
+
+```
+
+TIDY US Table:
+```{r print_US_}
+
+  print (US)
+
+
+```
+TIDY  global Table:
+```{r print_join}
+
+  print (global)
+
+```
+
+
+```{r visualize_data}
+
+US_by_state <- US %>% group_by(Province_State, Country_Region, date) %>%
+              summarize(cases = sum(cases), deaths = sum(deaths),Population = sum(Population)) %>%
+              mutate(deaths_per_mill = deaths * 1000000 / Population) %>%
+              select(Province_State, Country_Region, date,cases, deaths, deaths_per_mill, Population) %>%
+              ungroup()
+
+US_totals <- US_by_state %>% group_by(Country_Region, date) %>%
+              summarize(cases = sum(cases), deaths = sum(deaths),Population = sum(Population)) %>%
+              mutate(deaths_per_mill = deaths * 1000000 / Population) %>%
+              select(Country_Region, date, cases, deaths, deaths_per_mill, Population) %>%
+              ungroup()
+```
+
+US by State Table:
+```{r print_us_by_state}
+
+  print (US_by_state)
+
+```
+
+US totals:
+```{r print_us_totals}
+
+  print (US_totals)
+
+```
+
+## analysis and visualizations
+
+####  Here we look at a cumulitive case and death graph over time for the USA and Nevada
+```{r graph,echo=TRUE}
+US_totals %>% filter(cases > 0) %>% ggplot(aes(x = date, y = cases)) + geom_line(aes(color = "cases")) +
+                                    geom_point(aes(color = "cases")) + 
+                                    geom_line(aes(y = deaths, color = "deaths")) + 
+                                    geom_point(aes(y = deaths, color = "deaths")) +
+                                    scale_y_log10() + 
+                                    theme(legend.position="bottom",axis.text.x = element_text(angle = 90)) +
+                                    labs(title = "COVID19 in US (cumulative)", y= NULL)
+
+
+state <- "Nevada"
+US_by_state %>% filter(Province_State == state) %>% filter(cases > 0) %>%
+                ggplot(aes(x = date, y = cases)) + geom_line(aes(color = "cases")) + 
+                geom_point(aes(color = "cases")) + geom_line(aes(y = deaths, color = "deaths")) +
+                geom_point(aes(y = deaths, color = "deaths")) + scale_y_log10() +
+                theme(legend.position="bottom",axis.text.x = element_text(angle = 90)) +
+                labs(title = str_c("COVID19 in ", state," (cumulative)"), y= NULL)
+
+```
+
+## More analysis and visualizations 
+```{r analyze_data,echo=TRUE}
+
+US_by_state <- US_by_state %>% mutate(new_cases = cases - lag(cases),new_deaths = deaths - lag(deaths))
+US_totals <- US_totals %>% mutate(new_cases = cases - lag(cases),new_deaths = deaths - lag(deaths))
+
+
+US_state_totals <- US_by_state %>%
+group_by(Province_State) %>%
+summarize(deaths = max(deaths), cases = max(cases),population = max (Population), cases_per_thou = 1000* cases / population,
+deaths_per_thou = 1000 * deaths / population) %>%
+filter(cases > 0, population > 0)
+print (US_state_totals)
+
+
+ggplot(US_state_totals, aes(x = cases_per_thou, y = deaths_per_thou)) +
+  geom_point(color = "black", size = 2.5, alpha = 0.8) + labs(
+    title = "COVID-19 Deaths per Thousand vs. Cases per Thousand by U.S. State/Territory",x = "Cases per Thousand",y = "Deaths per Thousand")
+
+model <- lm(cases_per_thou ~ deaths_per_thou, data=US_state_totals)
+summary(model)
+
+ggplot(US_state_totals, aes(x = cases_per_thou, y = deaths_per_thou)) +
+  geom_point(color = "black", size = 2.5, alpha = 0.8) +  geom_smooth(method = "lm", se = TRUE, color = "darkred", linewidth = 0.8) + labs(
+    title = "COVID-19 Deaths per Thousand vs. Cases per Thousand by U.S. State/Territory",x = "Cases per Thousand",y = "Deaths per Thousand")
+```
+<br><br>
+Here we have shown a slight positive association between case pero thousand and deaths per thousand (Multple R-squared of 0.3061).  Scatterplot shows large variance indicating factors beyond raw case counts (perhaps demographics, healthcare capacity, testing rates, or vaccination timing) also having a major role in state-level mortality.
+
+
+tables of lowest 10 and highest 10 case mortality rate...
+
+#### top 10 states/territories with lowest case mortality
+
+```{r extend}
+US_state_totals %>%
+  select(-c(deaths,cases,population)) %>% 
+  mutate(mortality_rate_pct = deaths_per_thou*100/cases_per_thou)  %>%
+  arrange(mortality_rate_pct) %>% print(n=10)
+```
+
+#### top 10 states/territories with highest case mortality
+
+```{r extend2}
+US_state_totals %>%
+  select(-c(deaths,cases,population)) %>% 
+  mutate(mortality_rate_pct = deaths_per_thou*100/cases_per_thou)  %>%
+  arrange(desc(mortality_rate_pct)) %>% print(n=10)
+
+```
+#### Conclusion
+
+Places with the lowest mortality rates—such as American Samoa (0.41%), Northern Mariana Islands (0.30%), Alaska (0.48%), and Utah (0.49%)  further study or model fitting could show that these locations probably benefitted from geographic isolation and thus delaying outbreaks that coincided with vaccine availability and virus variant attenuation.
+
+#### Biases
+
+I think my biggest bias is simplicity of analysis. Performing only one simple linear model is not enough.  The data itself could be be quite biased in itself as retroactive reports that there were errors in reporting, correction audits, and possible double counting of cases may have tainted the data sets --- *and saying this could be a bias itself.* The time period of the covid pandemic eventually became highly politicized in both govenment's response or lack of.  Personally, I would think an unbiased analysis and accounting of the pandemic should be done well into the future as the current climate of division of viewpoints of that period (emotionally charged in some cases) has faded.
